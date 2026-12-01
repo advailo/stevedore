@@ -81,6 +81,52 @@ jobs:
           sarif_file: trivy-image.sarif
           category: trivy-image-${{ matrix.tag-suffix }}
 
+      - name: Generate CycloneDX SBOM
+        if: matrix.tag-suffix == 'amd64'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.2
+          scan-type: image
+          image-ref: stevedore:${{ matrix.tag-suffix }}
+          format: cyclonedx
+          output: sbom.json
+
+      - name: Upload SBOM to Dependency-Track
+        if: matrix.tag-suffix == 'amd64'
+        continue-on-error: true
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          # GitHub OIDC token -> Dependency-Track service account session (no stored API key)
+          OIDC=$(curl -sf -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https://sbom.advailo.cloud" | jq -r .value)
+          echo "::add-mask::${OIDC}"
+          SESSION=$(curl -sf -X POST -H "User-Agent: Advailo SBOM" \
+            -d "grant_type=urn:ietf:params:oauth:grant-type:token-exchange" \
+            -d "subject_token_type=urn:ietf:params:oauth:token-type:jwt" \
+            -d "subject_token=${OIDC}" \
+            -d "workload_identity_provider=github-actions" \
+            -d "service_account=github-ci-advailo" \
+            "https://sbom.advailo.cloud/api/v2/oauth/token" | jq -r '.access_token // empty')
+          if [ -z "${SESSION}" ]; then
+            echo "::warning::Dependency-Track token exchange failed"
+            exit 0
+          fi
+          echo "::add-mask::${SESSION}"
+          STATUS=$(curl -s -o response.json -w "%{http_code}" -X POST \
+            -H "Authorization: Bearer ${SESSION}" \
+            -F "autoCreate=true" \
+            -F "projectName=stevedore" \
+            -F "projectVersion=${VERSION}" \
+            -F "parentName=stevedore" \
+            -F "isLatest=true" \
+            -F "bom=@sbom.json;type=application/json" \
+            "https://sbom.advailo.cloud/api/v1/bom")
+          echo "SBOM upload status: ${STATUS}"
+          if [ "${STATUS}" -ge 400 ]; then
+            echo "::warning::SBOM upload to Dependency-Track failed with status ${STATUS}"
+          fi
+
       - name: Push to ECR Public
         run: |
           docker tag stevedore:${{ matrix.tag-suffix }} public.ecr.aws/advailo/stevedore:${{ github.ref_name }}-${{ matrix.tag-suffix }}
