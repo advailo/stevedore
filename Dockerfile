@@ -24,14 +24,14 @@
 # ── Build stage: install dependencies into /build ────────────────────────────
 # Pinned by digest (Dependabot's docker ecosystem update keeps this current) —
 # the tag alone is mutable and floats to whatever AWS republishes under 3.15.
-FROM public.ecr.aws/lambda/python:3.15@sha256:6f1a65ef67b05ada3ed00ebf2dc88dfcd5b3ebd52431bf369336a234ba685c69 AS build
+FROM public.ecr.aws/lambda/python:3.15@sha256:356e29bedcc77916db810c9816ea0a9eb699b1bba155a2d456563cf97537e8c9 AS build
 
 WORKDIR /build
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt --target .
 
 # ── Runtime image ─────────────────────────────────────────────────────────────
-FROM public.ecr.aws/lambda/python:3.15@sha256:6f1a65ef67b05ada3ed00ebf2dc88dfcd5b3ebd52431bf369336a234ba685c69
+FROM public.ecr.aws/lambda/python:3.15@sha256:356e29bedcc77916db810c9816ea0a9eb699b1bba155a2d456563cf97537e8c9
 
 WORKDIR ${LAMBDA_TASK_ROOT}
 
